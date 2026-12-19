@@ -57,7 +57,12 @@ async def async_get_config_entry_diagnostics(
             "incoming_active": len(coordinator.data or []),
             "delivered": len(coordinator.delivered or []),
             "skipped_from_fetch": len(coordinator.delivered_codes),
+            "handed_off": len(coordinator.hand_off.handed),
         },
+        # Which carriers took a parcel over, never the codes.
+        "handed_off_to": sorted(
+            {handed["domain"] for handed in coordinator.hand_off.handed.values()}
+        ),
         "polling": {
             "tier_minutes": coordinator.current_tier_minutes,
             "update_interval_seconds": (

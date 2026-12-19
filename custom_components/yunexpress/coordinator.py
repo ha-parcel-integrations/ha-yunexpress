@@ -36,6 +36,7 @@ from .const import (
     ParcelStatus,
 )
 from .contents import ContentsStore
+from .handoff import HandOff
 from .parcels import (
     NEW_ISSUE_URL,
     apply_delivered_filter,
@@ -168,6 +169,7 @@ class YunExpressCoordinator(DataUpdateCoordinator[list[dict]]):
         )
         self._client = client
         self.contents_store = ContentsStore(hass, entry.entry_id)
+        self.hand_off = HandOff(hass, entry)
         self.delivered: list[dict] = []
         # id(published parcel) -> the code it was requested with: the contents
         # store is keyed on that, and a response may carry another barcode or
@@ -309,7 +311,10 @@ class YunExpressCoordinator(DataUpdateCoordinator[list[dict]]):
 
     async def _async_poll(self) -> list[dict]:
         """Fetch every tracked parcel and split into active vs delivered."""
-        codes = self._tracked()
+        # A handed-off code is the local carrier's parcel now: neither fetched
+        # nor shown here.
+        handed = await self.hand_off.async_skipped(set(self._tracked()))
+        codes = [code for code in self._tracked() if code not in handed]
 
         # Drop cache entries for parcels the user no longer follows, so the
         # cache stays bounded.
@@ -430,6 +435,9 @@ class YunExpressCoordinator(DataUpdateCoordinator[list[dict]]):
             (code, self._apply_contents(parcel, code)) for code, parcel in normalized
         ]
         self._parcel_codes = {id(parcel): code for code, parcel in entries}
+        handed_now = await self.hand_off.async_process(entries)
+        entries = [(code, parcel) for code, parcel in entries if code not in handed_now]
+
         # This endpoint answers for shop order numbers as well as waybills, so
         # a user can track two codes that turn out to be one parcel. Both would
         # publish under the same barcode, and Home Assistant drops entities

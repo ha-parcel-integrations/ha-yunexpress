@@ -143,6 +143,31 @@ you act in one of these areas:
   time in the carrier's zone; here no single zone is right, so Home
   Assistant's default zone stands in and the offset may not match the real
   place of each step.
+- **Hand-off to the local carrier's integration** (#6, maintainer decision:
+  "the same as Amazon"; `handoff.py`). On by default (`CONF_HAND_OFF`, in
+  Settings). The code handed over is `TrackInfo.TrackingNumber`, the target
+  domain follows from the host of `raw.last_mile.url` via `HAND_OFF_HOSTS`
+  (host or a subdomain of it), never from the partner's name, which is often
+  missing. Every host in the table was seen on a real parcel, plus
+  `gofoexpress.nl` from the issue; an unknown host warns once, the host only.
+  A handed-off code stays in the options but is neither fetched nor shown
+  (`async_skipped`), and is forgotten when untracked or when the option is
+  turned off, which shows it here again; nothing is ever untracked at the
+  carrier, and a handed-off code is never looked at again here, so a parcel
+  removed at the carrier stays hidden here too (README says how to get it
+  back). Turning the option off re-shows the parcels with a `registered`
+  event each, like ha-amazon, and clears every carrier Repair issue, since
+  the issue offers that as the way out. The startup refresh uses
+  `async_at_started`, not `bus.async_listen_once` (unsubscribing a fired
+  one-time listener logs an error on reload). The parcel is hidden only once
+  the carrier accepted it; a refusal
+  warns once and is retried after a reload. Delivered parcels are never
+  handed off. bpost is handed off even when it only carries the parcel to
+  another country's post (seen for Finland): maintainer decision, the
+  carrier decides what it can track. Repair issue, `HAND_OFF_WITHOUT_ISSUE`
+  and `HAND_OFF_COVERED_BY` follow ha-amazon's rules. The gate is
+  `CoreState.running`; setup during startup asks for one refresh on
+  `EVENT_HOMEASSISTANT_STARTED`, or the hand-off would wait for the next poll.
 - **Six sentences are deliberately not mapped, and stay quiet.** Each one
   seen on a real parcel and decided against rather than missed: a
   proof-of-delivery notice that also follows a refusal, a vehicle load that
@@ -358,6 +383,7 @@ repo's own `CLAUDE.md` — not a generator flag.
 | `diagnostics.py` | partly (`TO_REDACT`) |
 | `contents.py` (`clean_contents`, `join_contents`, `normalize_code`, `ContentsStore`) | no — identical in every carrier |
 | `services.py` (`track_parcel` / `untrack_parcel`, account-less only; `update_contents` in every build) | no |
+| `handoff.py` (hand-off to the local carrier's integration: service calls, remembered codes in a per-entry `Store`, Repair issues; the tables live in `const.py`) | **yes** |
 
 `parcels.py` is deliberately free of I/O and HA objects so the per-carrier part
 stays unit-testable without Home Assistant. Config: `ConfigEntry.runtime_data`

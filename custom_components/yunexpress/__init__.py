@@ -7,13 +7,15 @@ from dataclasses import dataclass, field
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.start import async_at_started
 
 from .api import YunExpressApiClient
 from .const import PLATFORMS
 from .contents import ContentsStore
 from .coordinator import YunExpressCoordinator
+from .handoff import HandOff, async_clear_issues
 from .services import async_setup_services, async_unload_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -64,6 +66,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: YunExpressConfigEntry) -
 
     async_setup_services(hass)
 
+    if hass.state is not CoreState.running:
+        # A carrier may register track_parcel only late in startup, so the
+        # hand-off waits for it; without this it waits for the next poll.
+        # async_at_started, not bus.async_listen_once: unsubscribing a
+        # one-time listener that already fired logs an error on reload.
+        async def _async_started(_: HomeAssistant) -> None:
+            if coordinator.hand_off.enabled:
+                await coordinator.async_request_refresh()
+
+        entry.async_on_unload(async_at_started(hass, _async_started))
+
     return True
 
 
@@ -87,8 +100,10 @@ async def _async_options_updated(
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: YunExpressConfigEntry) -> None:
-    """Delete the contents the user set for the removed entry."""
+    """Delete what was stored for the removed entry, and its carrier issues."""
     await ContentsStore(hass, entry.entry_id).async_remove()
+    await HandOff(hass, entry).async_remove()
+    async_clear_issues(hass)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: YunExpressConfigEntry) -> bool:

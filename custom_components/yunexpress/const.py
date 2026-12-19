@@ -153,3 +153,45 @@ DEFAULT_INCLUDE_HISTORY = False
 # Cap each parcel's history to the most recent N events so the attribute stays
 # well under HA's ~16 KB state-attribute limit.
 HISTORY_MAX_EVENTS = 20
+
+# Hand-off to the suite integration of the local carrier, on by default as in
+# the shop integrations. The carrier is recognised by the host of the link
+# YunExpress gives for it, matched as the host or a subdomain of it; the code
+# handed over is the record's own number for that carrier.
+CONF_HAND_OFF = "hand_off"
+DEFAULT_HAND_OFF = True
+SERVICE_TRACK_PARCEL = "track_parcel"
+DOCS_CARRIERS_URL = "https://ha-parcel-integrations.github.io/carriers/"
+HAND_OFF_HOSTS = {
+    "gofo.com": "gofo",
+    "gofoexpress.fr": "gofo",
+    "gofoexpress.it": "gofo",
+    "gofoexpress.nl": "gofo",
+    "usps.com": "usps",
+    "dpd.de": "dpd",
+    "dhl.de": "dhl",
+    "deutschepost.de": "dhl",
+    "dhlparcel.nl": "dhl",
+    "poste.it": "poste_italiane",
+    "ecoscooting.com": "ecoscooting",
+    "emileps.com": "emile",
+    "bpost.cloud": "bpost",
+}
+# Carrier domain -> (name, docs-site slug), for the Repair issue.
+HAND_OFF_CARRIERS = {
+    "gofo": ("GOFO", "gofo"),
+    "usps": ("USPS", "usps"),
+    "dpd": ("DPD", "dpd"),
+    "dhl": ("DHL", "dhl"),
+    "poste_italiane": ("Poste Italiane", "poste-italiane"),
+    "ecoscooting": ("Ecoscooting", "ecoscooting"),
+    "emile": ("eMile", "emile"),
+    "bpost": ("bpost", "bpost"),
+}
+# Handed off when the carrier can take a code, but never a Repair issue when it
+# cannot: USPS takes codes only with an API key, DPD only into a myDPD account.
+HAND_OFF_WITHOUT_ISSUE = frozenset({"usps", "dpd"})
+# Account-based integrations that already list the carrier's parcels: with one
+# set up, the carrier is not "missing". A bpost account entry shares the bpost
+# domain but has no track_parcel service.
+HAND_OFF_COVERED_BY = {"dhl": ("dhl_nl",), "bpost": ("bpost",)}

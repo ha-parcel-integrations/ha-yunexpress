@@ -63,7 +63,11 @@
         "data": {
           "delivered_filter_type": "Bezorgde pakketten: filteren op",
           "delivered_filter_amount": "Bezorgde pakketten: aantal",
-          "include_history": "Statusgeschiedenis toevoegen"
+          "include_history": "Statusgeschiedenis toevoegen",
+          "hand_off": "Pakketten doorgeven aan vervoerders"
+        },
+        "data_description": {
+          "hand_off": "Zodra YunExpress een pakket aan een lokale vervoerder overdraagt die hier een eigen integratie heeft, neemt die integratie het pakket over en toont het daar in plaats van hier. Pakketten van vervoerders zonder ingestelde integratie blijven hier."
         }
       }
     },
@@ -165,6 +169,12 @@
       "parcel": {
         "name": "Pakket {barcode}"
       }
+    }
+  },
+  "issues": {
+    "carrier_not_set_up": {
+      "title": "{carrier} is niet ingesteld",
+      "description": "YunExpress heeft pakketten aan {carrier} overgedragen. De {carrier}-integratie kan ze overnemen en volgt ze vanaf daar. Tot die is ingesteld blijven ze hier gevolgd. Zie [de pagina over {carrier}]({url}) om hem toe te voegen, of zet het doorgeven uit in de YunExpress-opties."
     }
   }
 }

@@ -9,6 +9,7 @@ from custom_components.yunexpress.config_flow import (
 from custom_components.yunexpress.const import (
     CONF_DELIVERED_FILTER_AMOUNT,
     CONF_DELIVERED_FILTER_TYPE,
+    CONF_HAND_OFF,
     CONF_INCLUDE_HISTORY,
     CONF_PARCELS,
     CONF_TRACKING_CODE,
@@ -37,6 +38,7 @@ async def test_user_flow_creates_hub_without_input(hass):
     assert result["type"] == "create_entry"
     assert result["title"] == "YunExpress"
     assert result["options"][CONF_PARCELS] == []
+    assert result["options"][CONF_HAND_OFF] is True
 
 
 async def test_second_hub_rejected(hass):
@@ -62,12 +64,14 @@ def _settings_input(
     history=False,
     filter_type="days",
     amount=7,
+    hand_off=True,
 ) -> dict:
     """Build the settings-form submission."""
     return {
         CONF_DELIVERED_FILTER_TYPE: filter_type,
         CONF_DELIVERED_FILTER_AMOUNT: amount,
         CONF_INCLUDE_HISTORY: history,
+        CONF_HAND_OFF: hand_off,
     }
 
 
@@ -170,3 +174,28 @@ async def test_options_changes_history_and_delivered(hass):
     assert result["data"][CONF_INCLUDE_HISTORY] is True
     assert result["data"][CONF_DELIVERED_FILTER_TYPE] == "parcels"
     assert result["data"][CONF_DELIVERED_FILTER_AMOUNT] == 5
+
+
+async def test_options_turn_hand_off_off(hass):
+    entry = _hub([])
+    entry.add_to_hass(hass)
+    result = await _open_options_step(hass, entry, "settings")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], _settings_input(hand_off=False)
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_HAND_OFF] is False
+
+
+async def test_options_parcels_step_keeps_hand_off(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        options={CONF_PARCELS: [], CONF_HAND_OFF: False},
+    )
+    entry.add_to_hass(hass)
+    result = await _open_options_step(hass, entry, "parcels")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"tracking_codes": ["YT1"]}
+    )
+    assert result["data"][CONF_HAND_OFF] is False

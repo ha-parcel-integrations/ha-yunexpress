@@ -63,7 +63,11 @@
         "data": {
           "delivered_filter_type": "Delivered parcels: filter by",
           "delivered_filter_amount": "Delivered parcels: amount",
-          "include_history": "Include status history"
+          "include_history": "Include status history",
+          "hand_off": "Hand off parcels to carrier integrations"
+        },
+        "data_description": {
+          "hand_off": "Once YunExpress hands a parcel to a local carrier that has its own integration here, that integration takes the parcel over and shows it instead. Parcels of carriers without an integration set up stay here."
         }
       }
     },
@@ -165,6 +169,12 @@
       "parcel": {
         "name": "Parcel {barcode}"
       }
+    }
+  },
+  "issues": {
+    "carrier_not_set_up": {
+      "title": "{carrier} is not set up",
+      "description": "YunExpress has handed parcels to {carrier}. The {carrier} integration can take them over and track them from there. Until it is set up they stay tracked here. See [the {carrier} page]({url}) to add it, or turn off handing off in the YunExpress options."
     }
   }
 }

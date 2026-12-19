@@ -43,6 +43,7 @@ A custom Home Assistant integration that tracks your [YunExpress](https://www.yu
 - Track any number of YunExpress parcels by tracking code — no account needed
 - Per-parcel sensor with the canonical status (`registered` / `in_transit` / `out_for_delivery` / `delivered` / …), the carrier's own status text, the weight and a tracking deep-link
 - The local carrier that delivers the last leg, with its own tracking link where YunExpress shares one (`raw.last_mile`)
+- Hands a parcel over to the local carrier's own integration, when you have it set up (see [Hand-off to carrier integrations](#hand-off-to-carrier-integrations))
 - Summary sensors: incoming parcels, recently delivered parcels
 - `yunexpress.track_parcel` / `yunexpress.untrack_parcel` services, so a dashboard button can add a parcel
 - A `contents` field on every parcel, set by you with `yunexpress.update_contents` (or the optional `contents` field of `track_parcel`); it titles the calendar event and shows on the next-delivery sensor
@@ -91,9 +92,37 @@ Open **Configure** on the integration entry:
 | Parcels | Add / remove | — | Manage the tracked tracking codes. Changes apply immediately, no restart. |
 | Delivered parcels | Filter by / amount | last 7 days | How long delivered parcels stay visible on the delivered sensor. |
 | Parcel history | Include status history | off | Adds a `history` attribute per parcel with each status update. |
+| Carrier integrations | Hand off parcels to carrier integrations | on | Hands a parcel to its local carrier's integration once YunExpress has passed it on. |
 
 Polling isn't one of these settings: the integration polls on a dynamic,
 status-driven schedule with nothing to configure.
+
+## Hand-off to carrier integrations
+
+YunExpress carries a parcel out of China and then passes it to a local carrier
+for the last leg. When that carrier has its own integration in the
+[ha-parcel-integrations](https://ha-parcel-integrations.github.io/carriers/)
+family and you have it set up, this integration hands the parcel over to it,
+under the local carrier's own tracking number, and stops tracking it here, so
+you do not see it twice. Today that covers **GOFO**, **DHL** (the `dhl`
+integration; Germany and the Netherlands), **DPD** (a myDPD account; no
+repair notice asks you to add it), **Poste Italiane**, **Ecoscooting**,
+**eMile**, **bpost** and **USPS** (a USPS entry set up with API Tracking; no
+repair notice asks you to add it).
+
+- It is on by default and can be turned off under **Configure** → **Settings**.
+  Turning it off tracks those parcels here again (they fire `registered` once
+  more); they also stay in the carrier integrations.
+- A handed-over parcel is not looked at here again. If you remove it from the
+  carrier integration, or remove that integration, turn the hand-off off or
+  untrack and re-add the code here to see it again.
+- The parcel's `contents` goes along with it.
+- A delivered parcel is never handed over, and a parcel stays here when the
+  carrier integration refuses it (the log says so once).
+- When a parcel goes to a carrier you have not set up, a repair notice links
+  to that carrier's page. The parcel stays here until you add it.
+- The local carrier is recognised by its website, which YunExpress links. A
+  site we do not recognise yet logs one warning; tell us which carrier it was.
 
 ## Dynamic polling
 

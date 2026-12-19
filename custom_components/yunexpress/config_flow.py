@@ -19,11 +19,13 @@ import voluptuous as vol
 from .const import (
     CONF_DELIVERED_FILTER_AMOUNT,
     CONF_DELIVERED_FILTER_TYPE,
+    CONF_HAND_OFF,
     CONF_INCLUDE_HISTORY,
     CONF_PARCELS,
     CONF_TRACKING_CODE,
     DEFAULT_DELIVERED_FILTER_AMOUNT,
     DEFAULT_DELIVERED_FILTER_TYPE,
+    DEFAULT_HAND_OFF,
     DEFAULT_INCLUDE_HISTORY,
     DOMAIN,
 )
@@ -102,6 +104,7 @@ class YunExpressConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_DELIVERED_FILTER_TYPE: DEFAULT_DELIVERED_FILTER_TYPE,
                 CONF_DELIVERED_FILTER_AMOUNT: DEFAULT_DELIVERED_FILTER_AMOUNT,
                 CONF_INCLUDE_HISTORY: DEFAULT_INCLUDE_HISTORY,
+                CONF_HAND_OFF: DEFAULT_HAND_OFF,
             },
         )
 
@@ -141,6 +144,9 @@ class YunExpressOptionsFlowHandler(OptionsFlow):
                         CONF_INCLUDE_HISTORY: self.config_entry.options.get(
                             CONF_INCLUDE_HISTORY, DEFAULT_INCLUDE_HISTORY
                         ),
+                        CONF_HAND_OFF: self.config_entry.options.get(
+                            CONF_HAND_OFF, DEFAULT_HAND_OFF
+                        ),
                     },
                 )
         current_codes = [
@@ -175,6 +181,7 @@ class YunExpressOptionsFlowHandler(OptionsFlow):
                         user_input[CONF_DELIVERED_FILTER_AMOUNT]
                     ),
                     CONF_INCLUDE_HISTORY: bool(user_input[CONF_INCLUDE_HISTORY]),
+                    CONF_HAND_OFF: bool(user_input[CONF_HAND_OFF]),
                 },
             )
         current = self.config_entry.options
@@ -204,6 +211,10 @@ class YunExpressOptionsFlowHandler(OptionsFlow):
             vol.Required(
                 CONF_INCLUDE_HISTORY,
                 default=current.get(CONF_INCLUDE_HISTORY, DEFAULT_INCLUDE_HISTORY),
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_HAND_OFF,
+                default=current.get(CONF_HAND_OFF, DEFAULT_HAND_OFF),
             ): selector.BooleanSelector(),
         }
         return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema))
