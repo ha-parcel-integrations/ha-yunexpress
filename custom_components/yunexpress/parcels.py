@@ -6,11 +6,11 @@ carrier-specific mapping (which you rewrite per carrier) apart from the
 coordinator (which is nearly identical everywhere), and it makes the mapping
 trivially unit-testable without spinning up HA.
 
-YunExpress has no usable status code: the status is the English sentence of
-the newest event, matched exactly (case- and whitespace-insensitive) against
-:data:`_STATUS_MAP`. Sentences relayed from last-mile partners vary per
-partner, so an unknown one falls back to the newest recognised event before
-reporting ``unknown``.
+The status comes from two places. YunExpress's own numeric code settles a
+delivery and a return, whatever the local carrier wrote. In between it is too
+coarse (a parcel waiting at a pickup point and one on a plane share a code), so
+there the English sentence of the newest event refines it, matched exactly
+(case- and whitespace-insensitive) against :data:`_STATUS_MAP`.
 
 Event times carry no offset and no single zone fits them (one timeline spans
 the origin and the destination country), so they are read in Home Assistant's
@@ -53,6 +53,23 @@ NEW_ISSUE_URL = (
     "?template=unrecognised_status.yml"
 )
 
+_CODE_DELIVERED = 50
+_CODE_RETURNED = 90
+_TRANSIT_CODES = frozenset({20, 30})
+# Also set during a routine customs inspection, so an alert is only a problem
+# when the newest sentence does not say otherwise.
+_ALERT_CODES = frozenset({40, 60, 70, 100})
+_CODE_FALLBACK: dict[int, ParcelStatus] = {
+    10: ParcelStatus.REGISTERED,
+    **dict.fromkeys(_TRANSIT_CODES, ParcelStatus.IN_TRANSIT),
+    **dict.fromkeys(_ALERT_CODES, ParcelStatus.PROBLEM),
+}
+_KNOWN_CODES = frozenset({_CODE_DELIVERED, _CODE_RETURNED, *_CODE_FALLBACK})
+_STAGE_OUT_FOR_DELIVERY = "out for delivery"
+
+# Sentences that point two ways ("POD available", "Loaded on Vehicle", "ORDER
+# EXCEPTION RELEASED") are left out on purpose: the fallback beats a guess.
+#
 # Keys are normalised with :func:`_wording_key`. Exact sentences only, never
 # substrings: "Delivered to local carrier" and "accepted by delivery carrier"
 # are hand-overs between networks, not deliveries.
@@ -221,49 +238,34 @@ def _mask_digits(text: str) -> str:
     return re.sub(r"\d+", "#", text)
 
 
-# Status wordings we have already warned about, so each unmapped one is logged
-# only once per HA session instead of on every poll. Keyed on the masked text,
-# so two sentences differing only in a phone/reference number warn once.
+# Status codes and wordings already logged, so each one is logged only once per
+# HA session instead of on every poll. Wordings are keyed on the masked text, so
+# two sentences differing only in a phone/reference number log once.
 _unmapped_statuses_logged: set[str] = set()
 
 
-# Sentences we have seen on real parcels and decided *not* to map, because
-# each one genuinely points two ways: a proof-of-delivery notice that also
-# follows a refusal, a vehicle load that is either line-haul or the delivery
-# van, an exception that is over rather than current, and a notification of
-# the carrier's own that says nothing about the parcel. Guessing one would be
-# worse than the fallback, which takes the newest recognised step instead.
-# They are not unknowns, so they must not ask the user to report them.
-_KNOWN_AMBIGUOUS: frozenset[str] = frozenset(
-    {
-        "pod available",
-        "task assigned",
-        "loaded on vehicle",
-        "preparing for delivery",
-        "order exception released",
-        "reminder email sent failed",
-    }
-)
-
-
-def _warn_unmapped_status(code: str) -> None:
-    """Log an unmapped carrier status once, with a copy-paste issue link."""
-    masked = _mask_digits(code)
+def _log_unmapped_wording(wording: str) -> None:
+    """Log an unmapped sentence once, quietly: the status code covers for it."""
+    masked = _mask_digits(wording)
     if masked in _unmapped_statuses_logged:
         return
     _unmapped_statuses_logged.add(masked)
-    if _wording_key(code) in _KNOWN_AMBIGUOUS:
-        _LOGGER.debug(
-            "Known two-way YunExpress status, deliberately unmapped: %s", masked
-        )
+    _LOGGER.debug("YunExpress step without a mapping: %s", masked)
+
+
+def _warn_unknown_code(code: int | None, wording: str) -> None:
+    """Log an unknown status code once, with a copy-paste issue link."""
+    key = f"code:{code}"
+    if key in _unmapped_statuses_logged:
         return
+    _unmapped_statuses_logged.add(key)
     _LOGGER.warning(
-        "Unrecognised YunExpress status — help us map it. The parcel falls "
-        "back to its newest recognised step, so its state may lag until this "
-        "sentence is mapped. Open an issue and paste this line: %s\n"
-        "  status=%s",
+        "Unrecognised YunExpress status — help us map it. "
+        "Open an issue and paste this line: %s\n"
+        "  status=%s (%s)",
         NEW_ISSUE_URL,
-        masked,
+        code,
+        _mask_digits(wording),
     )
 
 
@@ -286,14 +288,14 @@ def map_parcel_status(code: str | None) -> ParcelStatus:
     """Map an event sentence to a canonical :class:`ParcelStatus`.
 
     ``None`` (a not-yet-scanned parcel) reports ``unknown`` silently; an
-    unrecognised sentence reports ``unknown`` with a one-shot warning.
+    unrecognised sentence reports ``unknown`` and is logged at debug level.
     """
     if not code:
         return ParcelStatus.UNKNOWN
     mapped = _lookup(code)
     if mapped is not None:
         return mapped
-    _warn_unmapped_status(code)
+    _log_unmapped_wording(code)
     return ParcelStatus.UNKNOWN
 
 
@@ -302,14 +304,14 @@ def map_event_status(code: str | None) -> ParcelStatus | None:
 
     Unmapped codes keep ``status: null`` on the history entry (rather than
     ``unknown``, so a consumer can tell "no mapping" from "mapped to unknown")
-    and warn once, reusing the parcel-status one-shot set.
+    and are logged at debug level.
     """
     if not code:
         return None
     mapped = _lookup(code)
     if mapped is not None:
         return mapped
-    _warn_unmapped_status(code)
+    _log_unmapped_wording(code)
     return None
 
 
@@ -464,26 +466,80 @@ def _warn_on_estimates(info: dict) -> None:
         )
 
 
-def _resolve_status(info: dict) -> tuple[ParcelStatus, str | None, dict]:
-    """Return the canonical status, the carrier's sentence and its event.
+def _status_code(raw: dict, info: dict) -> int | None:
+    """Return YunExpress's numeric status, or ``None`` when it sent none."""
+    for value in (info.get("TrackingStatus"), raw.get("Status")):
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdecimal():
+            return int(value)
+    return None
 
-    Only the newest event's own wording may mark a delivery. When that wording
-    is unknown, the newest recognised history event decides — unless that
-    would read as delivered, which an older event never proves.
+
+def _newest_recognised(events: list[dict]) -> tuple[ParcelStatus | None, dict]:
+    """Return the newest event whose sentence is mapped, with its status."""
+    for event in reversed(events):
+        mapped = _lookup(event.get("ProcessContent"))
+        if mapped is not None:
+            return mapped, event
+    return None, {}
+
+
+def _fallback_status(raw: dict, code: int | None, events: list[dict]) -> ParcelStatus:
+    """Return the status for a parcel whose newest sentence is not mapped."""
+    if code in _ALERT_CODES:
+        return ParcelStatus.PROBLEM
+    status, _ = _newest_recognised(events)
+    if status is ParcelStatus.DELIVERED:
+        # An older delivery event never proves the parcel is delivered now.
+        status = None
+    # The stage only moves a parcel forward: it still reads "Out for Delivery"
+    # while the parcel waits at a pickup point.
+    if status in (None, ParcelStatus.REGISTERED, ParcelStatus.IN_TRANSIT):
+        track_data = raw.get("TrackData")
+        stage = track_data.get("TrackStatus") if isinstance(track_data, dict) else None
+        if code in _TRANSIT_CODES:
+            status = (
+                ParcelStatus.OUT_FOR_DELIVERY
+                if _wording_key(stage) == _STAGE_OUT_FOR_DELIVERY
+                else ParcelStatus.IN_TRANSIT
+            )
+    if status is None and code is not None:
+        status = _CODE_FALLBACK.get(code)
+    return status or ParcelStatus.UNKNOWN
+
+
+def _resolve_status(raw: dict, info: dict) -> tuple[ParcelStatus, str | None, dict]:
+    """Return the canonical status, the newest sentence and the deciding event.
+
+    The event is the one ``delivered_at`` is read from: for a delivered parcel
+    whose newest sentence is no delivery, the delivery event before it.
     """
     events = [e for e in info.get("TrackEventDetails") or [] if isinstance(e, dict)]
     last = info.get("LastTrackEvent")
     if not isinstance(last, dict) or not last.get("ProcessContent"):
         last = events[-1] if events else {}
     raw_status = last.get("ProcessContent") or None
+    if not raw_status:
+        return ParcelStatus.UNKNOWN, None, last
+
+    code = _status_code(raw, info)
+    if code not in _KNOWN_CODES:
+        _warn_unknown_code(code, raw_status)
     status = map_parcel_status(raw_status)
-    if status is ParcelStatus.UNKNOWN and raw_status:
-        for event in reversed(events):
-            mapped = _lookup(event.get("ProcessContent"))
-            if mapped is not None:
-                if mapped is not ParcelStatus.DELIVERED:
-                    status = mapped
-                break
+
+    if code == _CODE_DELIVERED:
+        if status is not ParcelStatus.DELIVERED:
+            recognised, event = _newest_recognised(events)
+            if recognised is ParcelStatus.DELIVERED:
+                last = event
+        return ParcelStatus.DELIVERED, raw_status, last
+    if code == _CODE_RETURNED:
+        return ParcelStatus.RETURNING, raw_status, last
+    if status is ParcelStatus.UNKNOWN:
+        status = _fallback_status(raw, code, events)
     return status, raw_status, last
 
 
@@ -605,7 +661,7 @@ def normalize_parcel(raw: dict, *, include_history: bool = False) -> dict:
     track_info = raw.get("TrackInfo")
     info: dict = track_info if isinstance(track_info, dict) else {}
     tracking_code = info.get("WaybillNumber") or raw.get("Id")
-    status, raw_status, last = _resolve_status(info)
+    status, raw_status, last = _resolve_status(raw, info)
     delivered = status is ParcelStatus.DELIVERED
     _warn_on_estimates(info)
 

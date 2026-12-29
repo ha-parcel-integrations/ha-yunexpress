@@ -110,13 +110,21 @@ you act in one of these areas:
   the same request recipe, so one parcel is never blamed. Nothing about the
   request recipe may reach config data, diagnostics, logs, fixtures, README,
   comments or commit messages.
-- **Status is wording, not a code.** The newest event's sentence is matched
-  whole (casefold, whitespace-collapsed) — never by substring, because the
-  hand-over sentences say "delivered"/"accepted" too. Unknown wording falls
-  back to the newest recognised history event, except that an older
-  `delivered` is never adopted: only the newest event's own wording marks a
-  delivery. The numeric status fields are ignored on purpose until more than
-  one value is confirmed.
+- **Status is YunExpress's code first, wording second** (#3). `delivered` and
+  `returned` follow the numeric code alone, so a local carrier with unknown
+  wording can still finish a parcel. For every other code the newest event's
+  sentence decides when it is mapped: the code cannot tell a pickup point
+  from a flight, and an alert was seen on a routine customs inspection. The
+  sentence is matched whole (casefold, whitespace-collapsed), never by
+  substring, because hand-over sentences say "delivered"/"accepted" too.
+  With an unmapped sentence, an alert reads `problem`; otherwise the newest
+  recognised history event counts (never an older `delivered`), and the
+  "Out for Delivery" stage may only move it forward — that stage was seen on
+  a parcel already waiting at a pickup point. Only the delivered, one transit
+  and one alert code were seen live; the rest follow the portal's own labels.
+- **The sentence list is no longer grown on purpose.** An unmapped sentence
+  logs at `DEBUG` and asks for nothing. Accepted cost: an unknown pickup
+  wording reads as in transit or out for delivery.
 - **Event clocks are read in HA's default zone.** Event times carry no offset
   and the timeline spans two countries, so `history[].timestamp` and
   `delivered_at` are read in Home Assistant's default zone and published as
@@ -168,17 +176,11 @@ you act in one of these areas:
   and `HAND_OFF_COVERED_BY` follow ha-amazon's rules. The gate is
   `CoreState.running`; setup during startup asks for one refresh on
   `EVENT_HOMEASSISTANT_STARTED`, or the hand-off would wait for the next poll.
-- **Six sentences are deliberately not mapped, and stay quiet.** Each one
-  seen on a real parcel and decided against rather than missed: a
-  proof-of-delivery notice that also follows a refusal, a vehicle load that
-  is either line-haul or the delivery van, an exception that is over rather
-  than current, and a notification of the carrier's own that says nothing
-  about the parcel. They report `unknown` so the fallback takes over, but
-  they log at `DEBUG` and never ask the user to report them — they are not
-  unknowns, and the report channel is for sentences nobody has seen. Adding
-  to `_KNOWN_AMBIGUOUS` is a decision to stop asking, so it needs evidence
-  the sentence really is two-way, not just that it is noisy.
-- **Unconfirmed-data WARNINGs:** unmapped wording (status and history), an unknown
+- **Six sentences are deliberately not mapped:** a proof-of-delivery notice
+  that also follows a refusal, a vehicle load that is either line-haul or the
+  delivery van, an exception that is over, a notification of the carrier's own
+  that says nothing about the parcel, and two task lines. Do not map them.
+- **Unconfirmed-data WARNINGs:** an unknown status code, an unknown
   `AdditionalNotes` layout (labels only, never values), a populated estimate
   field, and the per-code not-found line.
 

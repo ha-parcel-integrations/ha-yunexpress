@@ -137,18 +137,16 @@ def test_a_history_row_matches_the_prefixes_too():
     assert map_event_status(wording) == map_parcel_status(wording)
 
 
-def test_a_prefix_delivery_also_blocks_the_older_event_fallback():
-    """An older delivery proves nothing — even written in the partner's own words."""
-    raw = delivered_sample()
+def test_an_older_delivery_event_is_never_adopted_while_in_transit():
+    """An older delivery proves nothing while the code says in transit."""
+    raw = _with_code(delivered_sample(), 20)
     events = raw["TrackInfo"]["TrackEventDetails"]
     events[-1]["ProcessContent"] = (
         "Delivered by Mailbox, PIN: No, Door NO: -. Contact GOFO IT"
     )
     raw["TrackInfo"]["LastTrackEvent"]["ProcessContent"] = "Parcel is resting"
     parcel = normalize_parcel(raw)
-    # Not delivered (the newest event does not say so) and not in_transit
-    # either (an older in-transit scan must not win over the delivery).
-    assert parcel["status"] == ParcelStatus.UNKNOWN
+    assert parcel["status"] == ParcelStatus.IN_TRANSIT
     assert parcel["delivered"] is False
 
 
@@ -182,8 +180,7 @@ def test_handovers_between_networks_are_never_a_delivery(handover):
 def test_ambiguous_wording_is_left_unmapped_on_purpose(ambiguous):
     """Seen live, deliberately not guessed: each could be two states.
 
-    Reporting ``unknown`` lets the newest recognised event answer instead, and
-    the one-shot warning is how the wording gets settled by a real parcel.
+    Reporting ``unknown`` lets the status code and the older events answer.
     """
     assert map_parcel_status(ambiguous) == ParcelStatus.UNKNOWN
 
@@ -212,42 +209,18 @@ def test_map_event_status_missing_and_unmapped_are_none():
     assert map_event_status("Delivered") == ParcelStatus.DELIVERED
 
 
-def test_unmapped_status_warns_only_once(caplog):
+def test_unmapped_wording_is_logged_once_and_asks_for_nothing(caplog):
+    caplog.set_level(logging.DEBUG)
     assert map_parcel_status("Parcel abducted") == ParcelStatus.UNKNOWN
-    assert map_parcel_status("Parcel abducted") == ParcelStatus.UNKNOWN
+    assert map_event_status("Parcel abducted") is None
     assert caplog.text.count("Parcel abducted") == 1
-    assert "issues/new?template=unrecognised_status.yml" in caplog.text
-
-
-def test_known_two_way_status_does_not_ask_for_a_report(caplog):
-    """These six were seen on real parcels and decided against, not missed.
-
-    They still report ``unknown`` so the fallback takes over, but asking a
-    user to report what is already decided is noise, not a discovery.
-    """
-    for sentence in (
-        "POD available",
-        "TASK ASSIGNED",
-        "Loaded on Vehicle",
-        "Preparing for delivery",
-        "ORDER EXCEPTION RELEASED",
-        "REMINDER EMAIL SENT FAILED",
-    ):
-        assert map_parcel_status(sentence) == ParcelStatus.UNKNOWN
-
-    assert "Unrecognised YunExpress status" not in caplog.text
     assert "issues/new" not in caplog.text
-
-
-def test_a_genuinely_new_status_still_asks_for_a_report(caplog):
-    """The quiet set must not mute the channel it was carved out of."""
-    assert map_parcel_status("Parcel eaten by a goat") == ParcelStatus.UNKNOWN
-    assert "Unrecognised YunExpress status" in caplog.text
-    assert "issues/new?template=unrecognised_status.yml" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
 def test_unmapped_status_masks_partner_contact_digits(caplog):
     """Partner phone/reference digits relayed in a sentence never reach a log."""
+    caplog.set_level(logging.DEBUG)
     assert (
         map_parcel_status("Delivered by Acme, call +34 600 123 456")
         == ParcelStatus.UNKNOWN
@@ -257,7 +230,8 @@ def test_unmapped_status_masks_partner_contact_digits(caplog):
 
 
 def test_unmapped_status_dedupes_across_a_changing_number(caplog):
-    """Two sentences differing only by a reference number warn once."""
+    """Two sentences differing only by a reference number log once."""
+    caplog.set_level(logging.DEBUG)
     map_parcel_status("Held at depot, ref 11111")
     map_parcel_status("Held at depot, ref 22222")
     assert caplog.text.count("Held at depot, ref #") == 1
@@ -487,27 +461,107 @@ def test_normalize_pickup_parcel():
     assert parcel["pickup_point"] is None
 
 
-def test_unmapped_newest_event_falls_back_to_the_newest_mapped_one(caplog):
+def _with_code(sample: dict, code, stage: str = "") -> dict:
+    sample["Status"] = sample["TrackInfo"]["TrackingStatus"] = code
+    sample["TrackData"]["TrackStatus"] = stage
+    return sample
+
+
+def test_unmapped_newest_event_falls_back_to_the_newest_mapped_one():
     raw = with_newest(active_sample(), "Parcel is resting")
     parcel = normalize_parcel(raw)
     assert parcel["raw_status"] == "Parcel is resting"
     assert parcel["status"] == ParcelStatus.OUT_FOR_DELIVERY
-    assert "Parcel is resting" in caplog.text
 
 
-def test_fallback_never_reads_an_older_delivery_as_delivered():
-    """Only the newest event's own wording may mark a delivery."""
-    raw = with_newest(delivered_sample(), "Returned parcel scanned")
+def test_delivered_code_delivers_a_parcel_with_unknown_wording():
+    """A local carrier nobody has seen must not keep a parcel under way."""
+    raw = _with_code(with_newest(active_sample(), "Entregado al vecino"), 50)
     parcel = normalize_parcel(raw)
-    assert parcel["status"] == ParcelStatus.UNKNOWN
+    assert parcel["status"] == ParcelStatus.DELIVERED
+    assert parcel["delivered"] is True
+    assert parcel["raw_status"] == "Entregado al vecino"
+    assert parcel["delivered_at"] == "2026-08-13T10:00:00+02:00"
+
+
+def test_delivered_at_is_the_delivery_not_a_later_notice():
+    parcel = normalize_parcel(with_newest(delivered_sample(), "POD available"))
+    assert parcel["status"] == ParcelStatus.DELIVERED
+    assert parcel["delivered_at"] == "2026-08-12T11:00:18+02:00"
+
+
+def test_returned_code_wins_over_the_wording():
+    parcel = normalize_parcel(_with_code(delivered_sample(), 90))
+    assert parcel["status"] == ParcelStatus.RETURNING
     assert parcel["delivered"] is False
+    assert parcel["delivered_at"] is None
 
 
-def test_fallback_without_any_mapped_event_is_unknown():
-    raw = active_sample()
+@pytest.mark.parametrize("code", [10, 20, 30, 40, 60, 70, 100])
+@pytest.mark.parametrize(
+    ("wording", "expected"),
+    [
+        ("Customs inspection - Import", ParcelStatus.IN_TRANSIT),
+        ("Out for delivery", ParcelStatus.OUT_FOR_DELIVERY),
+        ("Available for Pickup", ParcelStatus.AT_PICKUP_POINT),
+    ],
+)
+def test_known_wording_refines_every_undecided_code(code, wording, expected):
+    raw = _with_code(with_newest(in_transit_sample(), wording), code)
+    assert normalize_parcel(raw)["status"] == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "stage", "expected"),
+    [
+        (10, "Processing", ParcelStatus.REGISTERED),
+        (20, "Arrived Destination", ParcelStatus.IN_TRANSIT),
+        (20, "Out for Delivery", ParcelStatus.OUT_FOR_DELIVERY),
+        (30, "", ParcelStatus.IN_TRANSIT),
+        (30, None, ParcelStatus.IN_TRANSIT),
+        (40, "Out for Delivery", ParcelStatus.PROBLEM),
+        (60, "Arrived Destination", ParcelStatus.PROBLEM),
+        (70, "", ParcelStatus.PROBLEM),
+        (100, "", ParcelStatus.PROBLEM),
+        ("20", "", ParcelStatus.IN_TRANSIT),
+    ],
+)
+def test_code_decides_when_no_wording_is_known(code, stage, expected, caplog):
+    raw = _with_code(active_sample(), code, stage)
     raw["TrackInfo"]["TrackEventDetails"] = [event("2026-08-01T10:00:00", "Odd one")]
     raw["TrackInfo"]["LastTrackEvent"]["ProcessContent"] = "Odd one"
+    assert normalize_parcel(raw)["status"] == expected
+    assert "Unrecognised YunExpress status" not in caplog.text
+
+
+def test_stage_moves_an_older_known_step_forward():
+    raw = with_newest(in_transit_sample(), "Parcel is resting")
+    _with_code(raw, 20, "Out for Delivery")
+    assert normalize_parcel(raw)["status"] == ParcelStatus.OUT_FOR_DELIVERY
+
+
+def test_stage_never_takes_a_parcel_back_from_the_pickup_point():
+    """Seen live: the stage stays "Out for Delivery" while it waits there."""
+    raw = with_newest(pickup_sample(), "REMINDER EMAIL SENT FAILED")
+    _with_code(raw, 20, "Out for Delivery")
+    assert normalize_parcel(raw)["status"] == ParcelStatus.AT_PICKUP_POINT
+
+
+@pytest.mark.parametrize("code", [35, 0, None, True, "soon"])
+def test_unknown_code_warns_once_and_the_wording_decides(code, caplog):
+    raw = _with_code(active_sample(), code)
+    assert normalize_parcel(raw)["status"] == ParcelStatus.OUT_FOR_DELIVERY
+    normalize_parcel(raw)
+    assert caplog.text.count("Unrecognised YunExpress status") == 1
+    assert "issues/new?template=unrecognised_status.yml" in caplog.text
+
+
+def test_unknown_code_without_any_known_wording_is_unknown(caplog):
+    raw = _with_code(active_sample(), 35)
+    raw["TrackInfo"]["TrackEventDetails"] = [event("2026-08-01T10:00:00", "Ref 12345")]
+    raw["TrackInfo"]["LastTrackEvent"]["ProcessContent"] = "Ref 12345"
     assert normalize_parcel(raw)["status"] == ParcelStatus.UNKNOWN
+    assert "status=35 (Ref #)" in caplog.text
 
 
 def test_missing_last_event_uses_the_newest_history_row():

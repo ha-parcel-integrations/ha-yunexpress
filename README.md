@@ -177,7 +177,7 @@ The `status` field is the carrier-agnostic enum shared by the whole integration 
 | `problem` | A delivery attempt failed, or the sender's goods were held up |
 | `unknown` | YunExpress has no record of the code yet (see the note at the top), or a status we have not mapped yet |
 
-YunExpress reports each step as an English sentence rather than a code. A hand-over to the local carrier ("Delivered to local carrier") is not a delivery and reads as `in_transit`. Sentences relayed from the local carrier differ per country, so an unrecognised one falls back to the newest step that is recognised and logs a one-shot warning asking you to report it. A handful of steps that YunExpress and its partners use for two different things — a proof-of-delivery notice, a vehicle being loaded, an exception being lifted — are left unmapped on purpose and stay silent: the parcel keeps the state of its newest clear step instead of being guessed at. A failed delivery attempt and a sender-side hold do appear, and read as `problem`. A return has never been seen, so `returning` never appears until a real parcel shows what that looks like.
+A delivery and a return follow YunExpress's own status code. For everything in between, the integration reads the English sentence of the newest step, because the code does not tell a parcel at a pickup point from one that is still travelling. A hand-over to the local carrier ("Delivered to local carrier") is not a delivery and reads as `in_transit`. Local carriers write their own sentences, so not every one is recognised: the status then comes from the code and the steps before it, and a parcel waiting at a pickup point may read as `in_transit` or `out_for_delivery`. A return has not been seen on a real parcel yet.
 
 The carrier's own human-readable text is always available as `raw_status`.
 
@@ -193,7 +193,7 @@ YunExpress sends times without a time zone, and one parcel's timeline runs throu
 
 ## Early release
 
-This integration has been built and checked against a real delivered parcel, but several parts of YunExpress's tracking have not been seen yet — a failed delivery, a return, a held-up customs clearance, the wording of every country's local carrier, and the delivery estimate above. Each of those logs a one-shot warning with a link to report it when it first shows up. Please do — that is how the mapping grows.
+This integration has been built and checked against a real delivered parcel, but several parts of YunExpress's tracking have not been seen yet — a failed delivery, a return, a held-up customs clearance, and the delivery estimate above. A status code or a delivery estimate the integration does not know logs a one-shot warning with a link to report it. Please do — that is how the mapping grows.
 
 ## Events
 
