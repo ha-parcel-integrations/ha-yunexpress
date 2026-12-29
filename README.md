@@ -107,7 +107,7 @@ under the local carrier's own tracking number, and stops tracking it here, so
 you do not see it twice. Today that covers **GOFO**, **DHL** (the `dhl`
 integration; Germany and the Netherlands), **DPD** (a myDPD account; no
 repair notice asks you to add it), **Poste Italiane**, **Ecoscooting**,
-**eMile**, **bpost** and **USPS** (a USPS entry set up with API Tracking; no
+**eMile**, **bpost**, **Evri** and **USPS** (a USPS entry set up with API Tracking; no
 repair notice asks you to add it).
 
 - It is on by default and can be turned off under **Configure** → **Settings**.
