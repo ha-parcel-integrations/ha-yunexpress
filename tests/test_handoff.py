@@ -103,6 +103,7 @@ def _client(sample_for) -> AsyncMock:
         ("https://ecoscooting.com/tracking/X", "ecoscooting"),
         ("http://www.emileps.com/", "emile"),
         ("https://track.bpost.cloud/btr/web/#/search?itemCode=X", "bpost"),
+        ("https://www.evri.com/track/parcel/H00RVA0000000000", "evri"),
     ],
 )
 def test_target_follows_the_link_host(url, domain):

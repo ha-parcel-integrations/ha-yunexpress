@@ -176,6 +176,7 @@ HAND_OFF_HOSTS = {
     "ecoscooting.com": "ecoscooting",
     "emileps.com": "emile",
     "bpost.cloud": "bpost",
+    "evri.com": "evri",
 }
 # Carrier domain -> (name, docs-site slug), for the Repair issue.
 HAND_OFF_CARRIERS = {
@@ -187,6 +188,7 @@ HAND_OFF_CARRIERS = {
     "ecoscooting": ("Ecoscooting", "ecoscooting"),
     "emile": ("eMile", "emile"),
     "bpost": ("bpost", "bpost"),
+    "evri": ("Evri", "evri"),
 }
 # Handed off when the carrier can take a code, but never a Repair issue when it
 # cannot: USPS takes codes only with an API key, DPD only into a myDPD account.
